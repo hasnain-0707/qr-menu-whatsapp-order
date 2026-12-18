@@ -19,6 +19,18 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PORT = process.env.PORT || 5000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
+// Official WhatsApp Business API (Meta Cloud API) — order khud restaurant ke
+// WhatsApp par chala jata hai, customer ko WhatsApp kholna nahi padta.
+// Ye values environment variables mein set hoti hain (Vercel/hosting settings),
+// code mein kabhi nahi likhte. Setup guide README mein hai.
+const WA_TOKEN = process.env.WHATSAPP_TOKEN || '';
+const WA_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
+const WA_NOTIFY_NUMBER = (process.env.WHATSAPP_NOTIFY_NUMBER || '').replace(/[^\d]/g, '');
+const WA_TEMPLATE_NAME = process.env.WHATSAPP_TEMPLATE_NAME || 'new_order';
+const WA_TEMPLATE_LANG = process.env.WHATSAPP_TEMPLATE_LANG || 'en';
+const WA_API_VERSION = process.env.WHATSAPP_API_VERSION || 'v23.0';
+const whatsappApiConfigured = () => !!(WA_TOKEN && WA_PHONE_NUMBER_ID);
+
 const emptyDb = () => ({
   settings: { name: '', tagline: '', address: '', whatsapp: '', deliveryFee: 0 },
   items: [],
@@ -160,12 +172,93 @@ function cleanItem(body, existing = {}) {
 
 // ---------- Public API ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'qr-menu-whatsapp-order', adminProtected: !!ADMIN_PASSWORD });
+  res.json({
+    ok: true,
+    service: 'qr-menu-whatsapp-order',
+    adminProtected: !!ADMIN_PASSWORD,
+    whatsappApiConfigured: whatsappApiConfigured(),
+  });
 });
 
 app.get('/api/menu', (req, res) => {
-  res.json({ settings: db.settings, items: db.items, adminProtected: !!ADMIN_PASSWORD });
+  res.json({
+    settings: db.settings,
+    items: db.items,
+    adminProtected: !!ADMIN_PASSWORD,
+    whatsappApiConfigured: whatsappApiConfigured(),
+  });
 });
+
+// ---------- Official WhatsApp API se order bhejna ----------
+// Template parameters mein newline/tab nahi ja sakta, is liye saaf karte hain.
+const waParam = (v, max = 900) =>
+  String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || '-';
+
+async function sendWhatsAppTemplate(to, parameters) {
+  const url = `https://graph.facebook.com/${WA_API_VERSION}/${WA_PHONE_NUMBER_ID}/messages`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${WA_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: {
+          name: WA_TEMPLATE_NAME,
+          language: { code: WA_TEMPLATE_LANG },
+          components: [
+            {
+              type: 'body',
+              parameters: parameters.map((text) => ({ type: 'text', text: waParam(text) })),
+            },
+          ],
+        },
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const msg = data?.error?.message || `WhatsApp API error (${resp.status})`;
+      return { status: 'failed', error: msg };
+    }
+    return { status: 'sent', messageId: data?.messages?.[0]?.id || '' };
+  } catch (err) {
+    return { status: 'failed', error: err.name === 'AbortError' ? 'WhatsApp API timeout' : err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function orderTemplateParameters(order) {
+  const typeLabel =
+    order.orderType === 'dinein'
+      ? `Dine-in${order.tableNo ? `, Table ${order.tableNo}` : ''}`
+      : order.orderType === 'delivery'
+        ? `Delivery, ${order.address}`
+        : 'Takeaway';
+  const itemsText = order.lines.map((l) => `${l.qty} x ${l.name} (Rs ${l.price * l.qty})`).join(' | ');
+  const customerText = [order.customer.name, order.customer.phone].filter(Boolean).join(', ');
+  return [
+    db.settings.name.trim() || 'Restaurant',
+    itemsText,
+    String(order.total),
+    customerText,
+    order.note ? `${typeLabel} | Note: ${order.note}` : typeLabel,
+  ];
+}
+
+async function notifyWhatsApp(order) {
+  if (!whatsappApiConfigured()) return { status: 'not_configured' };
+  const to = WA_NOTIFY_NUMBER || String(db.settings.whatsapp || '').replace(/[^\d]/g, '');
+  if (!to) return { status: 'failed', error: 'WHATSAPP_NOTIFY_NUMBER set nahi hai.' };
+  return sendWhatsAppTemplate(to, orderTemplateParameters(order));
+}
 
 // ---------- Settings ----------
 app.put('/api/settings', requireAdmin, (req, res) => {
@@ -233,7 +326,7 @@ app.post('/api/items/bulk', requireAdmin, (req, res) => {
 });
 
 // ---------- Orders ----------
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   const b = req.body || {};
   const lines = Array.isArray(b.lines) ? b.lines : [];
   const cleanLines = lines
@@ -269,7 +362,35 @@ app.post('/api/orders', (req, res) => {
   };
   db.orders.unshift(order);
   persist();
+  // Official API set hai to order khud restaurant ke WhatsApp par chala jata hai.
+  // API fail ho jaye to bhi order save rehta hai, customer ko fallback milta hai.
+  order.whatsapp = await notifyWhatsApp(order);
+  persist();
   res.status(201).json({ order });
+});
+
+// Admin se WhatsApp API test — template message notify number par bhejta hai.
+app.post('/api/admin/whatsapp-test', requireAdmin, async (req, res) => {
+  if (!whatsappApiConfigured()) {
+    return res.status(400).json({
+      error: 'WhatsApp API set nahi hai. WHATSAPP_TOKEN aur WHATSAPP_PHONE_NUMBER_ID environment variables set karein.',
+    });
+  }
+  const to = WA_NOTIFY_NUMBER || String(db.settings.whatsapp || '').replace(/[^\d]/g, '');
+  if (!to) {
+    return res.status(400).json({ error: 'WHATSAPP_NOTIFY_NUMBER set karein ya Admin settings mein WhatsApp number likhein.' });
+  }
+  const result = await sendWhatsAppTemplate(to, [
+    db.settings.name.trim() || 'Restaurant',
+    'Test order: 1 x Chicken Biryani (Rs 350)',
+    '350',
+    'Test Customer, 03000000000',
+    'Takeaway',
+  ]);
+  if (result.status !== 'sent') {
+    return res.status(502).json({ error: result.error || 'WhatsApp message nahi gaya.' });
+  }
+  res.json({ ok: true, messageId: result.messageId });
 });
 
 app.get('/api/orders', requireAdmin, (req, res) => {

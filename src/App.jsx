@@ -56,6 +56,7 @@ export default function App() {
   const [settings, setSettings] = useState({ name: '', tagline: '', address: '', whatsapp: '', deliveryFee: 0 });
   const [items, setItems] = useState([]);
   const [adminProtected, setAdminProtected] = useState(false);
+  const [whatsappApiConfigured, setWhatsappApiConfigured] = useState(false);
   const [cart, setCart] = useState(() => {
     try { return JSON.parse(localStorage.getItem(CART_KEY)) || {}; } catch { return {}; }
   });
@@ -71,6 +72,7 @@ export default function App() {
       setSettings(data.settings);
       setItems(data.items);
       setAdminProtected(!!data.adminProtected);
+      setWhatsappApiConfigured(!!data.whatsappApiConfigured);
       setServerDown(false);
     } catch {
       setServerDown(true);
@@ -193,6 +195,7 @@ export default function App() {
           setItems={setItems}
           categories={categories}
           adminProtected={adminProtected}
+          whatsappApiConfigured={whatsappApiConfigured}
           setToast={setToast}
           goQr={() => setView('qr')}
           reload={loadMenu}
@@ -211,6 +214,7 @@ export default function App() {
       {cartOpen && (
         <CartDrawer
           settings={settings}
+          whatsappApiConfigured={whatsappApiConfigured}
           restaurantName={restaurantName}
           lines={cartLines}
           subtotal={subtotal}
@@ -335,7 +339,7 @@ function ItemCard({ item, qty, setQty }) {
   );
 }
 
-function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, goAdmin, clearCart }) {
+function CartDrawer({ settings, whatsappApiConfigured, restaurantName, lines, subtotal, setQty, close, goAdmin, clearCart }) {
   const [orderType, setOrderType] = useState('dinein');
   const [tableNo, setTableNo] = useState('');
   const [address, setAddress] = useState('');
@@ -345,6 +349,7 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [placed, setPlaced] = useState(false);
 
   const deliveryFee = orderType === 'delivery' ? Number(settings.deliveryFee || 0) : 0;
   const total = subtotal + deliveryFee;
@@ -385,12 +390,14 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
     if (!name.trim()) return setError('Apna naam likhein.');
     if (orderType === 'delivery' && !phone.trim()) return setError('Delivery ke liye phone number likhein.');
     if (orderType === 'delivery' && !address.trim()) return setError('Delivery ke liye address likhein.');
-    if (!waNumber) return setError('Restaurant ka WhatsApp number set nahi hai. Admin mein ja kar number add karein.');
+    if (!whatsappApiConfigured && !waNumber) {
+      return setError('Restaurant ka WhatsApp number set nahi hai. Admin mein ja kar number add karein.');
+    }
     setError('');
     setSaveFailed(false);
     setSending(true);
     try {
-      await api('/api/orders', {
+      const data = await api('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
           orderType,
@@ -401,7 +408,17 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
           lines: lines.map((l) => ({ itemId: l.item.id, name: l.item.name, price: l.item.price, qty: l.qty })),
         }),
       });
-      openWhatsApp();
+      if (data.order?.whatsapp?.status === 'sent') {
+        // Official API se order khud restaurant ke WhatsApp par chala gaya.
+        setPlaced(true);
+        clearCart();
+      } else if (whatsappApiConfigured) {
+        // API set thi lekin message nahi gaya — order save hai, fallback dete hain.
+        setSaveFailed(true);
+        setError('Order save ho gaya hai lekin WhatsApp message khud nahi gaya. Neeche wale button se WhatsApp par bhej dein.');
+      } else {
+        openWhatsApp();
+      }
     } catch {
       // Order system mein save nahi hua — lekin customer ka order zaya na ho,
       // is liye WhatsApp par bhejne ka option phir bhi dete hain.
@@ -420,7 +437,13 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
           <button className="icon-btn" onClick={close} aria-label="Cart band karein">✕</button>
         </div>
 
-        {lines.length === 0 ? (
+        {placed ? (
+          <div className="empty-state small">
+            <h3>Order mil gaya! ✅</h3>
+            <p>Aap ka order restaurant ko WhatsApp par bhej diya gaya hai. Restaurant jald rabta karega.</p>
+            <button className="btn btn-primary" onClick={close}>Theek hai</button>
+          </div>
+        ) : lines.length === 0 ? (
           <div className="empty-state small">
             <h3>Cart khaali hai</h3>
             <p>Menu se khana add karein, phir yahan se order bhejein.</p>
@@ -482,7 +505,7 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
               <div className="grand"><span>Total</span><strong>{rs(total)}</strong></div>
             </div>
 
-            {!waNumber && (
+            {!whatsappApiConfigured && !waNumber && (
               <div className="warning-box">
                 <strong>WhatsApp number set nahi hai.</strong>
                 <p>Order bhejne ke liye pehle Admin mein restaurant ka WhatsApp number add karein.</p>
@@ -493,15 +516,27 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
             {error && <p className="error-text" role="alert">{error}</p>}
 
             {saveFailed ? (
-              <button className="btn btn-whatsapp" onClick={openWhatsApp}>
+              <button className="btn btn-whatsapp" onClick={openWhatsApp} disabled={!waNumber}>
                 Phir bhi WhatsApp par order bhejo · {rs(total)}
               </button>
             ) : (
-              <button className="btn btn-whatsapp" onClick={sendOrder} disabled={!waNumber || sending}>
-                {sending ? 'Order save ho raha hai…' : `WhatsApp par order bhejo · ${rs(total)}`}
+              <button
+                className="btn btn-whatsapp"
+                onClick={sendOrder}
+                disabled={(!whatsappApiConfigured && !waNumber) || sending}
+              >
+                {sending
+                  ? 'Order bhej raha hai…'
+                  : whatsappApiConfigured
+                    ? `Order karein · ${rs(total)}`
+                    : `WhatsApp par order bhejo · ${rs(total)}`}
               </button>
             )}
-            <p className="helper-text">Order pehle system mein save hota hai, phir WhatsApp khulta hai — wahan bas Send dabana hai.</p>
+            <p className="helper-text">
+              {whatsappApiConfigured
+                ? 'Order seedha restaurant ko WhatsApp par chala jayega — aap ko WhatsApp kholna nahi padega.'
+                : 'Order pehle system mein save hota hai, phir WhatsApp khulta hai — wahan bas Send dabana hai.'}
+            </p>
           </>
         )}
       </aside>
@@ -511,7 +546,7 @@ function CartDrawer({ settings, restaurantName, lines, subtotal, setQty, close, 
 
 const emptyForm = { name: '', price: '', category: '', description: '', photo: '', available: true, popular: false };
 
-function AdminView({ settings, setSettings, items, setItems, categories, adminProtected, setToast, goQr, reload }) {
+function AdminView({ settings, setSettings, items, setItems, categories, adminProtected, whatsappApiConfigured, setToast, goQr, reload }) {
   const [tab, setTab] = useState('menu'); // menu | orders
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
@@ -722,6 +757,13 @@ function AdminView({ settings, setSettings, items, setItems, categories, adminPr
     } catch (err) { handleError(err); }
   }
 
+  async function testWhatsApp() {
+    try {
+      await api('/api/admin/whatsapp-test', { method: 'POST', body: JSON.stringify({}) });
+      setToast('Test WhatsApp message bhej diya gaya hai.');
+    } catch (err) { handleError(err); }
+  }
+
   function savePassword() {
     if (password) sessionStorage.setItem(PASS_KEY, password);
     else sessionStorage.removeItem(PASS_KEY);
@@ -803,6 +845,12 @@ function AdminView({ settings, setSettings, items, setItems, categories, adminPr
                     ))}
                   </ul>
                   {order.note && <p className="order-meta">Note: {order.note}</p>}
+                  {order.whatsapp?.status === 'sent' && (
+                    <p className="order-meta">✅ WhatsApp par khud bhej diya gaya</p>
+                  )}
+                  {order.whatsapp?.status === 'failed' && (
+                    <p className="order-meta">⚠ WhatsApp auto message nahi gaya{order.whatsapp.error ? `: ${order.whatsapp.error}` : ''}</p>
+                  )}
                   <div className="order-foot">
                     <strong>Total: {rs(order.total)}</strong>
                     <div className="btn-row">
@@ -862,6 +910,21 @@ function AdminView({ settings, setSettings, items, setItems, categories, adminPr
                 <button type="submit" className="btn btn-primary">Settings save karein</button>
               </div>
             </form>
+            <div className={whatsappApiConfigured ? 'warning-box' : 'warning-box'}>
+              <strong>
+                {whatsappApiConfigured
+                  ? '✅ Official WhatsApp API lagi hui hai'
+                  : 'Official WhatsApp API abhi set nahi hai'}
+              </strong>
+              <p>
+                {whatsappApiConfigured
+                  ? 'Order hote hi restaurant ko khud WhatsApp message chala jayega, customer ko WhatsApp kholna nahi padega.'
+                  : 'Abhi order par customer ka WhatsApp khulta hai aur Send dabana padta hai. Auto message ke liye server par WHATSAPP_TOKEN aur WHATSAPP_PHONE_NUMBER_ID set karein (guide README mein hai).'}
+              </p>
+              {whatsappApiConfigured && (
+                <button className="btn btn-ghost" onClick={testWhatsApp}>Test WhatsApp message bhejo</button>
+              )}
+            </div>
           </section>
 
           <section className="panel">

@@ -98,6 +98,61 @@ server/data/db.json
   (hosting par ye environment variable settings mein set hota hai).
 - Password set ho to Admin page password maangega.
 
+## Official WhatsApp API — order khud WhatsApp par jaye
+
+Normal halat mein order par customer ka WhatsApp khulta hai aur Send
+dabana padta hai. Agar **official WhatsApp Business API (Meta Cloud
+API)** laga do to order hote hi restaurant ko khud WhatsApp message
+chala jayega, customer ko kuch nahi karna padega.
+
+### Setup (aik dafa)
+
+1. [developers.facebook.com](https://developers.facebook.com) par
+   developer account banao aur **Business** type ki app banao.
+2. App mein **WhatsApp** product add karo. Meta tumhein aik **test
+   number** dega jis se pehle test kar sakte ho (test number se sirf
+   un numbers par message jayega jo tum wahan add karke verify karo).
+3. Asal use ke liye apna restaurant number add karo. Note: wo number
+   aam WhatsApp / WhatsApp Business app par **pehle se registered nahi
+   hona chahiye**; SMS ya call se verify hoga.
+4. **API Setup** page se ye do cheezein milengi:
+   - **Phone number ID** (ye number nahi, us ki ID hai)
+   - **Access token** (shuru wala token sirf ~1 din chalta hai; asal
+     use ke liye Business Settings mein **System User** bana kar
+     permanent token banao, permissions:
+     `whatsapp_business_messaging` aur `whatsapp_business_management`)
+5. WhatsApp Manager mein **Utility** category ka template banao,
+   naam rakho **`new_order`**, language **English**, body bilkul ye:
+
+   ```
+   New order received at {{1}}.
+   Items: {{2}}
+   Total: Rs {{3}}
+   Customer: {{4}}
+   Type/Address: {{5}}
+   ```
+
+   Template **Approved** honay ka intezaar karo, us ke baghair
+   message nahi jayega.
+6. Hosting (Vercel waghera) ki **Environment Variables** mein ye set
+   karo, phir dobara deploy karo:
+
+   | Variable | Value |
+   |---|---|
+   | `WHATSAPP_TOKEN` | Access token (kisi ko mat bhejna, code mein mat likhna) |
+   | `WHATSAPP_PHONE_NUMBER_ID` | Phone number ID |
+   | `WHATSAPP_NOTIFY_NUMBER` | Jis number par order aaye, masalan `923001234567` |
+   | `WHATSAPP_TEMPLATE_NAME` | `new_order` (agar naam yehi rakha hai to optional) |
+   | `WHATSAPP_TEMPLATE_LANG` | `en` (template ki language, optional) |
+
+7. Website ke **Admin** mein "Test WhatsApp message bhejo" button se
+   test karo. Message aa jaye to setup mukammal hai.
+
+Note: Meta har deliver honay walay template message par charges leta
+hai, is liye asal use se pehle Meta ki pricing dekh lena. API set na
+ho ya message fail ho jaye to order phir bhi system mein save hota
+hai aur customer ko WhatsApp khol kar bhejne ka fallback mil jata hai.
+
 ## Vercel par deploy karna
 
 Project Vercel ke liye tayyar hai (`vercel.json` + `api/index.js`):
@@ -107,6 +162,8 @@ backend wahan serverless function ke tor par chalta hai.
    `qr-menu-whatsapp-order` import karo.
 2. Framework **Vite** hi rehne do, koi setting change nahi karni.
 3. **Environment Variables** mein `ADMIN_PASSWORD` apna password set karo.
+   Auto WhatsApp order ke liye upar walay `WHATSAPP_*` variables bhi
+   yahin set honge.
 4. **Deploy** dabao. Deploy ke baad jo link mile, website khol kar
    Admin mein restaurant ka naam + WhatsApp number set karo, menu add
    karo, phir usi link se **QR download** karke table par lagao.

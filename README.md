@@ -35,7 +35,11 @@ Production build ke liye: `npm run build` phir `npm start`
 
 ## Pehli dafa use karna
 
-Menu **khaali** shuru hota hai — koi demo data pehle se nahi hota.
+Website **demo menu** ke sath shuru hoti hai (12 items, "Example
+Restaurant" naam aur tagline ke sath), taake menu khaali na lage.
+Admin se naam, tagline aur items apne asal restaurant ke hisaab se
+badal lo, ya **"Saara menu delete karo"** se demo saaf karke apna
+menu banao — demo menu dobara khud load nahi hoga.
 
 1. Upar **Admin** par click karo.
 2. **Restaurant settings** mein naam, tagline, address, **WhatsApp number**
@@ -48,10 +52,8 @@ Menu **khaali** shuru hota hai — koi demo data pehle se nahi hota.
    nahi hai.
    - Aik sath bohat se items ke liye **Bulk add** use karo, har line is
      tarah: `Chicken Biryani, 350, Biryani`
-4. Sirf test karna hai to Admin ke neeche
+4. Demo menu dobara chahiye to Admin ke neeche
    **"Example menu load karo (sirf test ke liye)"** wala button hai.
-   Apna asal menu banane se pehle **"Saara menu delete karo"** se example
-   saaf kar lena.
 5. **Menu** tab par ja kar khud order karke test karo. Order pehle system
    mein save hota hai, phir WhatsApp khulta hai jahan message ready milta
    hai — bas Send dabana hota hai.

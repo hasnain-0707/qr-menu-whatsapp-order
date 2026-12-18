@@ -23,26 +23,63 @@ const emptyDb = () => ({
   settings: { name: '', tagline: '', address: '', whatsapp: '', deliveryFee: 0 },
   items: [],
   orders: [],
+  seededDemo: false,
 });
+
+// Demo menu ke sath pehli dafa website khulti hai, taake menu khaali na lage.
+// Admin se naam, tagline, WhatsApp number aur items badal/delete kar sakte hain.
+// seededDemo flag ki wajah se demo menu sirf aik dafa load hota hai —
+// Admin se saara menu delete karne ke baad ye dobara nahi aata.
+function demoDb() {
+  return {
+    settings: {
+      name: 'Example Restaurant',
+      tagline: 'Fresh, Garam aur Mazedaar — Har Bite Mein Zaiqa!',
+      address: '',
+      whatsapp: '',
+      deliveryFee: 150,
+    },
+    items: EXAMPLE_ITEMS.map((i) => ({ id: uid(), photo: '', available: true, ...i })),
+    orders: [],
+    seededDemo: true,
+  };
+}
 
 // ---------- JSON file database ----------
 function loadDb() {
   try {
     if (!fs.existsSync(DB_FILE)) {
-      const db = emptyDb();
-      saveDb(db);
+      const db = demoDb();
+      try { saveDb(db); } catch { /* Vercel /tmp na likha jaye to memory se chalega */ }
       return db;
     }
     const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     const base = emptyDb();
-    return {
+    const db = {
       settings: { ...base.settings, ...(parsed.settings || {}) },
       items: Array.isArray(parsed.items) ? parsed.items : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      seededDemo: parsed.seededDemo === true,
     };
+    const bilkulKhaali =
+      !db.seededDemo &&
+      db.items.length === 0 &&
+      db.orders.length === 0 &&
+      !String(db.settings.name || '').trim() &&
+      !db.settings.whatsapp;
+    if (bilkulKhaali) {
+      const demo = demoDb();
+      try { saveDb(demo); } catch { /* memory se chalega */ }
+      return demo;
+    }
+    if (!db.seededDemo) {
+      db.seededDemo = true;
+      try { saveDb(db); } catch { /* memory se chalega */ }
+    }
+    return db;
   } catch (err) {
-    console.error('db.json parhne mein masla, khaali database se shuru kar raha hoon:', err.message);
-    return emptyDb();
+    console.error('db.json parhne mein masla, demo menu se shuru kar raha hoon:', err.message);
+    return demoDb();
   }
 }
 
@@ -53,7 +90,7 @@ function saveDb(db) {
   fs.renameSync(tmp, DB_FILE); // atomic write — file aadhi nahi likhi jati
 }
 
-let db = loadDb();
+let db; // EXAMPLE_ITEMS ke baad load hota hai
 const persist = () => {
   try {
     saveDb(db);
@@ -64,7 +101,7 @@ const persist = () => {
 };
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
-// Example menu — sirf Admin ke button (POST /api/admin/example-menu) se load hota hai.
+// Demo menu — pehli dafa khud load hota hai, Admin ke button se dobara bhi load kar sakte hain.
 const EXAMPLE_ITEMS = [
   { name: 'Chicken Biryani', price: 350, category: 'Biryani', description: 'Masaledar chicken biryani, raita aur salad ke sath.', popular: true },
   { name: 'Beef Biryani', price: 450, category: 'Biryani', description: 'Naram beef pieces, khushboodar basmati chawal.', popular: false },
@@ -79,6 +116,8 @@ const EXAMPLE_ITEMS = [
   { name: 'Gulab Jamun (4 pcs)', price: 220, category: 'Desserts', description: 'Garam garam gulab jamun.', popular: false },
   { name: 'Kulfa Falooda', price: 300, category: 'Desserts', description: 'Kulfa, falooda seviyan aur rooh afza.', popular: true },
 ];
+
+db = loadDb();
 
 // ---------- App ----------
 const app = express();
@@ -260,9 +299,12 @@ app.delete('/api/orders/:id', requireAdmin, (req, res) => {
 // ---------- Admin utilities ----------
 app.post('/api/admin/example-menu', requireAdmin, (req, res) => {
   db.items = EXAMPLE_ITEMS.map((i) => ({ id: uid(), photo: '', available: true, ...i }));
+  db.seededDemo = true;
   if (!db.settings.name.trim()) {
     db.settings.name = 'Example Restaurant';
-    db.settings.tagline = 'Ye test menu hai — Admin se apna menu banayein.';
+  }
+  if (!db.settings.tagline.trim()) {
+    db.settings.tagline = 'Fresh, Garam aur Mazedaar — Har Bite Mein Zaiqa!';
   }
   persist();
   res.json({ settings: db.settings, items: db.items });
@@ -270,6 +312,7 @@ app.post('/api/admin/example-menu', requireAdmin, (req, res) => {
 
 app.delete('/api/admin/menu', requireAdmin, (req, res) => {
   db.items = [];
+  db.seededDemo = true; // demo menu dobara khud load na ho
   persist();
   res.json({ items: db.items });
 });
@@ -305,6 +348,7 @@ app.post('/api/admin/restore', requireAdmin, (req, res) => {
     };
   }
   if (Array.isArray(b.orders)) db.orders = b.orders;
+  db.seededDemo = true;
   persist();
   res.json({ settings: db.settings, items: db.items });
 });

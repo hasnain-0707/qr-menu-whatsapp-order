@@ -10,7 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
-const DATA_DIR = path.join(__dirname, 'data');
+// Vercel par project folder read-only hota hai, sirf /tmp mein likh sakte hain.
+// Note: Vercel ka /tmp temporary hai — menu/orders wahan permanent save nahi
+// hote, function restart/redeploy par data reset ho sakta hai.
+const IS_VERCEL = process.env.VERCEL === '1';
+const DATA_DIR = IS_VERCEL ? '/tmp/qr-menu-data' : path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PORT = process.env.PORT || 5000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
@@ -50,7 +54,14 @@ function saveDb(db) {
 }
 
 let db = loadDb();
-const persist = () => saveDb(db);
+const persist = () => {
+  try {
+    saveDb(db);
+  } catch (err) {
+    // Data file na likhi jaye to request fail na ho — data memory mein rehta hai.
+    console.error('Data save nahi ho saka:', err.message);
+  }
+};
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 // Example menu — sirf Admin ke button (POST /api/admin/example-menu) se load hota hai.
@@ -315,10 +326,16 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server par kuch masla ho gaya.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Backend (Node + Express) chal raha hai: http://localhost:${PORT}`);
-  console.log(`Data file: server/data/db.json`);
-  if (!ADMIN_PASSWORD) {
-    console.log('Note: ADMIN_PASSWORD set nahi hai — Admin khula hai (sirf local use ke liye theek hai).');
-  }
-});
+// Vercel serverless function (api/index.js) is app ko import karta hai,
+// is liye wahan listen nahi karte. Local/Railway/Render par normal server chalta hai.
+if (!IS_VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`Backend (Node + Express) chal raha hai: http://localhost:${PORT}`);
+    console.log(`Data file: server/data/db.json`);
+    if (!ADMIN_PASSWORD) {
+      console.log('Note: ADMIN_PASSWORD set nahi hai — Admin khula hai (sirf local use ke liye theek hai).');
+    }
+  });
+}
+
+export default app;

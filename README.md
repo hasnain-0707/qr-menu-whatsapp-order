@@ -96,28 +96,35 @@ server/data/db.json
   (hosting par ye environment variable settings mein set hota hai).
 - Password set ho to Admin page password maangega.
 
-## Deploy karne ke baray mein
+## Vercel par deploy karna
 
-Is project mein **backend (Node.js server)** hai, is liye sirf static
-hosting (masalan sirf frontend wali Vercel deploy) par ye as-is nahi
-chalega. Aisi hosting chahiye jahan Node.js server chal sakay
-(masalan Railway, Render, ya apna VPS). Wahan:
+Project Vercel ke liye tayyar hai (`vercel.json` + `api/index.js`):
+backend wahan serverless function ke tor par chalta hai.
 
-1. `npm install` → `npm run build` → `npm start`
-2. `ADMIN_PASSWORD` environment variable set karo.
-3. Deploy ke baad jo link mile, us se **QR dobara download** karke
-   table par lagao.
+1. Vercel par **Add New → Project** aur GitHub repo
+   `qr-menu-whatsapp-order` import karo.
+2. Framework **Vite** hi rehne do, koi setting change nahi karni.
+3. **Environment Variables** mein `ADMIN_PASSWORD` apna password set karo.
+4. **Deploy** dabao. Deploy ke baad jo link mile, website khol kar
+   Admin mein restaurant ka naam + WhatsApp number set karo, menu add
+   karo, phir usi link se **QR download** karke table par lagao.
 
-Note: Kuch free hostings par file system restart par saaf ho jata hai,
-jis se `db.json` ka data ur sakta hai. Asal restaurant ke liye aisi
-hosting lo jahan file mehfooz rahe, ya baad mein proper database
-(MongoDB) add karwa lo.
+> **Zaroori warning:** Vercel par data **permanent save nahi hota**.
+> Wahan file system temporary hai, is liye menu, settings aur orders
+> function restart ya dobara deploy par reset ho sakte hain. Vercel
+> demo/portfolio ke liye theek hai. Asal restaurant ke liye proper
+> database (masalan MongoDB Atlas) add karna hoga, ya aisi hosting
+> (Railway/Render/VPS) jahan `npm start` se server chale aur
+> `server/data/db.json` mehfooz rahe.
 
 ## Folder structure
 
 ```
 qr-menu-whatsapp-order/
 ├── START.bat          <- double-click karke chalao
+├── vercel.json        <- Vercel deploy settings
+├── api/
+│   └── index.js       <- Vercel serverless backend entry
 ├── package.json
 ├── vite.config.js     <- frontend port 5175, /api proxy backend par
 ├── index.html
